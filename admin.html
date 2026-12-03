@@ -430,6 +430,23 @@
 
     const MAX_BANNERS = 100;
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function sanitizeUrl(url) {
+      const s = String(url || "").trim();
+      if (/^(https?:\/\/|data:image\/)/i.test(s)) return s.replace(/"/g, "&quot;");
+      return "";
+    }
+
+    let lockUntilTs = 0;
+
     // SHA-256 hash of passcode: un,Un,uN,umbrellanest@1907
     const ADMIN_PASSCODE_HASH = "3e80a9026626e9c00c2bed9ee565ed4379374c621b0be22598e65c6bdb2a5f4d";
     let adminUnlocked = false;
@@ -455,6 +472,13 @@
       const noticeEl = document.getElementById("adminLockNotice");
       noticeEl.className = "notice";
 
+      if (Date.now() < lockUntilTs) {
+        const waitSec = Math.ceil((lockUntilTs - Date.now()) / 1000);
+        noticeEl.className = "notice err";
+        noticeEl.textContent = `অনেকবার ভুল চেষ্টা করা হয়েছে। অনুগ্রহ করে ${waitSec} সেকেন্ড পর আবার চেষ্টা করুন।`;
+        return;
+      }
+
       const candidate = inputEl.value || "";
       const digest = await sha256Hex(candidate);
 
@@ -468,9 +492,14 @@
         renderOrders();
       } else {
         failedAttempts += 1;
+        if (failedAttempts >= 5) {
+          lockUntilTs = Date.now() + 30000;
+        }
         inputEl.value = "";
         noticeEl.className = "notice err";
-        noticeEl.textContent = `ভুল পাসওয়ার্ড! (${failedAttempts} বার ভুল চেষ্টা করা হয়েছে)`;
+        noticeEl.textContent = failedAttempts >= 5
+          ? "৫ বার ভুল পাসওয়ার্ড দেওয়ায় ৩০ সেকেন্ডের জন্য লক করা হয়েছে।"
+          : `ভুল পাসওয়ার্ড! (${failedAttempts} বার ভুল চেষ্টা করা হয়েছে)`;
       }
     });
 
@@ -592,10 +621,10 @@
       }
       grid.innerHTML = banners.map((b, idx) => `
         <div class="item-card">
-          <img src="${b.image}" alt="${b.titleBn || b.titleEn || 'Banner'}" />
-          <div style="font-weight:700;">#${idx + 1} • ${b.titleBn || b.titleEn || "Banner"}</div>
-          <div style="font-size:0.84rem; color:var(--text-muted);">${b.subBn || b.subEn || ""}</div>
-          <button type="button" class="btn btn-danger" onclick="deleteBanner('${b.id}')">মুছে ফেলুন</button>
+          <img src="${sanitizeUrl(b.image)}" alt="${escapeHtml(b.titleBn || b.titleEn || 'Banner')}" />
+          <div style="font-weight:700;">#${idx + 1} • ${escapeHtml(b.titleBn || b.titleEn || "Banner")}</div>
+          <div style="font-size:0.84rem; color:var(--text-muted);">${escapeHtml(b.subBn || b.subEn || "")}</div>
+          <button type="button" class="btn btn-danger" onclick="deleteBanner('${escapeHtml(b.id)}')">মুছে ফেলুন</button>
         </div>
       `).join("");
     }
@@ -687,10 +716,10 @@
       }
       grid.innerHTML = filtered.map(p => `
         <div class="item-card">
-          <img src="${(p.images && p.images[0]) || ''}" alt="${p.titleBn || p.titleEn}" />
-          <div style="font-weight:700;">${p.titleBn || p.titleEn}</div>
-          <div style="font-size:0.84rem; color:#38bdf8; font-weight:700;">৳${p.price}</div>
-          <button type="button" class="btn btn-danger" onclick="deleteProductAdmin('${p.id}')">মুছে ফেলুন</button>
+          <img src="${sanitizeUrl((p.images && p.images[0]) || '')}" alt="${escapeHtml(p.titleBn || p.titleEn)}" />
+          <div style="font-weight:700;">${escapeHtml(p.titleBn || p.titleEn)}</div>
+          <div style="font-size:0.84rem; color:#38bdf8; font-weight:700;">৳${Number(p.price || 0)}</div>
+          <button type="button" class="btn btn-danger" onclick="deleteProductAdmin('${escapeHtml(p.id)}')">মুছে ফেলুন</button>
         </div>
       `).join("");
     }
@@ -804,25 +833,26 @@
       }
       wrap.innerHTML = filtered.map(o => {
         const currentStatus = o.status || "Pending";
+        const safeId = escapeHtml(o.orderId);
         return `
         <div class="order-card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <strong>#${o.orderId} • ${o.name}</strong>
-            <span class="badge">${currentStatus}</span>
+            <strong>#${safeId} • ${escapeHtml(o.name)}</strong>
+            <span class="badge">${escapeHtml(currentStatus)}</span>
           </div>
           <div style="font-size:0.88rem; color:var(--text-muted); margin-top:6px;">
-            ফোন: ${o.phone1} / ${o.phone2} • ঠিকানা: ${o.address}
+            ফোন: ${escapeHtml(o.phone1)} / ${escapeHtml(o.phone2)} • ঠিকানা: ${escapeHtml(o.address)}
           </div>
           <div style="font-size:0.9rem; color:#38bdf8; font-weight:700; margin-top:6px;">
-            মোট: ৳${o.totalPrice} (${o.payment})
+            মোট: ৳${Number(o.totalPrice || 0)} (${escapeHtml(o.payment)})
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center;">
-            <select aria-label="Order Status" style="width:auto; padding:6px 10px; font-size:0.84rem;" onchange="updateOrderStatus('${o.orderId}', this.value)">
+            <select aria-label="Order Status" style="width:auto; padding:6px 10px; font-size:0.84rem;" onchange="updateOrderStatus('${safeId}', this.value)">
               <option value="Pending" ${currentStatus === "Pending" ? "selected" : ""}>Pending</option>
               <option value="Confirmed" ${currentStatus === "Confirmed" ? "selected" : ""}>Confirmed</option>
               <option value="Delivered / Completed" ${currentStatus === "Delivered / Completed" ? "selected" : ""}>Delivered / Completed</option>
             </select>
-            <button type="button" class="btn btn-danger" style="padding:6px 12px; font-size:0.82rem;" onclick="deleteOrder('${o.orderId}')">ডিলিট করুন</button>
+            <button type="button" class="btn btn-danger" style="padding:6px 12px; font-size:0.82rem;" onclick="deleteOrder('${safeId}')">ডিলিট করুন</button>
           </div>
         </div>
       `;
